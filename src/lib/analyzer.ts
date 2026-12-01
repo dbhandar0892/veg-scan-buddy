@@ -220,6 +220,7 @@ function specificSubstanceFrom(detail: string): string | null {
 }
 
 export function hasNonVegetarianEvidence(name: string, explanation: string): boolean {
+  if (containsLanolin(name)) return false;
   const detail = `${name} ${explanation}`.toLowerCase();
   if (specificSubstanceFrom(detail)) return true;
   return /\b(?:meat|beef|pork|chicken|turkey|fish|shellfish|animal fat|animal-derived|insect-derived|from insects?|animal rennet)\b/i.test(detail);
@@ -335,11 +336,21 @@ export function containsEgg(ingredientsText: string | null | undefined): boolean
 export const EGG_EXPLANATION =
   "Contains egg. Egg is generally considered vegetarian, but it is not vegan.";
 
+const LANOLIN_RE = /\b(?:lanolin|wool\s+(?:wax|grease)|e\s*-?\s*913)\b/i;
+
+export function containsLanolin(text: string | null | undefined): boolean {
+  return Boolean(text && LANOLIN_RE.test(text));
+}
+
+export const LANOLIN_EXPLANATION =
+  "Contains lanolin from sheep's wool. Lanolin is vegetarian, but it is not vegan.";
 
 export function deriveStatusFromHits(inputHits: IngredientHit[]): AnalysisResult {
-  // Any form of egg is vegetarian but never vegan, regardless of stored data.
+  // Lanolin and egg classifications must not drift with learned data.
   const hits = inputHits.map((h) =>
-    EGG_RE.test(`${h.token} ${h.name}`) && h.vegetarian !== false
+    containsLanolin(`${h.token} ${h.name} ${h.e_number ?? ""}`)
+      ? { ...h, category: "animal" as const, vegan: false, vegetarian: true, explanation: LANOLIN_EXPLANATION }
+      : EGG_RE.test(`${h.token} ${h.name}`) && h.vegetarian !== false
       ? { ...h, vegan: false, vegetarian: true }
       : h,
   );
@@ -477,6 +488,7 @@ export function deriveStatusFromHits(inputHits: IngredientHit[]): AnalysisResult
       const slug = (c.slug ?? "").toLowerCase();
       if (slug.includes("honey") || n.includes("honey")) kinds.add("honey");
       else if (EGG_RE.test(`${slug} ${n} ${c.token}`)) kinds.add("egg");
+      else if (containsLanolin(`${slug} ${n} ${c.token}`)) kinds.add("lanolin");
       else kinds.add("dairy");
     }
     const label =
@@ -484,7 +496,9 @@ export function deriveStatusFromHits(inputHits: IngredientHit[]): AnalysisResult
         ? "dairy, egg, or honey"
         : Array.from(kinds).join(kinds.size === 2 ? " and " : ", ");
     explanation =
-      kinds.size === 1 && kinds.has("egg")
+      kinds.size === 1 && kinds.has("lanolin")
+        ? LANOLIN_EXPLANATION
+        : kinds.size === 1 && kinds.has("egg")
         ? EGG_EXPLANATION
         : kinds.has("egg")
           ? `Contains ${label}, but no meat or animal rennet. Egg is generally considered vegetarian, but it is not vegan.`

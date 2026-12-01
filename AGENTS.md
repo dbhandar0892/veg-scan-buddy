@@ -8,3 +8,5 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- Keep ingredient classification safeguards in the shared analyzer, with regression tests beside it, so learned data cannot override dietary rules.

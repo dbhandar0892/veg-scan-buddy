@@ -6,6 +6,8 @@ import {
   analyzeText,
   containsEgg,
   EGG_EXPLANATION,
+  containsLanolin,
+  LANOLIN_EXPLANATION,
   deriveStatusFromHits,
   detectCheeseAmbiguity,
   hasNonVegetarianEvidence,
@@ -562,6 +564,19 @@ async function upsertProduct(
     source: string;
   },
 ): Promise<AnalyzedProduct> {
+  // A product containing lanolin cannot be vegan, even after web research.
+  if (data.analysis.status === "vegan" && containsLanolin(data.ingredients_text)) {
+    data = {
+      ...data,
+      analysis: {
+        ...data.analysis,
+        status: "vegetarian",
+        explanation: LANOLIN_EXPLANATION,
+        verification: "unverified",
+        evidence: [],
+      },
+    };
+  }
   // Egg guard: any form of egg means never vegan, whatever earlier steps said.
   if (data.analysis.status === "vegan" && containsEgg(data.ingredients_text)) {
     data = {
