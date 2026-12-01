@@ -14,6 +14,8 @@ import {
   type AnalysisResult,
   type KnownIngredient,
   type Status,
+  isUsableRennetFinding,
+  settleRennetFindings,
 } from "./analyzer";
 
 function serverSupabase() {
@@ -185,11 +187,17 @@ async function analyzeAndLearn(
         }),
       )
       .catch(() => null);
+  // A single web check once answered "vegetarian rennet" for a cheese whose
+  // maker says the enzymes may be animal. Two checks run side by side and a
+  // vegetarian answer needs two that agree (see settleRennetFindings).
   const rennetPromise = cheeseUpfront
-    ? runRennet().then(async (first) => {
-        if (first && first.rennet !== "unknown") return first;
-        const second = await runRennet();
-        return second && second.rennet !== "unknown" ? second : (first ?? second);
+    ? Promise.all([runRennet(), runRennet()]).then(async (pair) => {
+        const usable = pair.filter(isUsableRennetFinding);
+        const needsTiebreak =
+          usable.length === 0 ||
+          (usable.length === 1 && usable[0]?.rennet === "vegetarian");
+        const extra = needsTiebreak ? [await runRennet()] : [];
+        return settleRennetFindings([...pair, ...extra]);
       })
     : null;
 

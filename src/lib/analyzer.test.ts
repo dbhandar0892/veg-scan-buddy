@@ -1,6 +1,9 @@
 import { describe, test } from "node:test";
 import { strict as assert } from "node:assert";
-import { analyzeText, deriveStatusFromHits, hasNonVegetarianEvidence, type IngredientHit } from "./analyzer";
+import {
+  analyzeText, deriveStatusFromHits, hasNonVegetarianEvidence, hasSpecificSource, settleRennetFindings,
+  type IngredientHit,
+} from "./analyzer";
 
 describe("lanolin dietary classification", () => {
   for (const label of ["lanolin", "lanolin oil", "wool wax", "wool grease", "E913", "E 913"]) {
@@ -28,5 +31,38 @@ describe("lanolin dietary classification", () => {
   test("lanolin does not make a separate meat ingredient vegetarian", () => {
     const chicken: IngredientHit = { ...lanolin, token: "chicken", slug: "chicken", name: "Chicken", vegan: false, vegetarian: false, e_number: null };
     assert.equal(deriveStatusFromHits([lanolin, chicken]).status, "not_vegetarian");
+  });
+});
+describe("cheese rennet safeguard", () => {
+  const veg = (sources: string[], manufacturer_confirms = true) => ({
+    rennet: "vegetarian" as const, explanation: "Microbial rennet.", sources, manufacturer_confirms,
+  });
+  const animal = {
+    rennet: "animal" as const, explanation: "Animal enzymes.", sources: [], manufacturer_confirms: true,
+  };
+  const page = "https://www.galbani.com/us/products/ricotta/part-skim-ricotta-cheese";
+
+  test("one vegetarian answer alone is not enough", () => {
+    assert.equal(settleRennetFindings([veg([page]), null]).rennet, "unknown");
+  });
+
+  test("a home page is not evidence of vegetarian rennet", () => {
+    const home = veg(["https://www.kraftheinzcompany.com"]);
+    assert.equal(hasSpecificSource(home.sources), false);
+    assert.equal(settleRennetFindings([home, home, home]).rennet, "unknown");
+  });
+
+  test("two agreeing checks with real pages confirm vegetarian rennet", () => {
+    const result = settleRennetFindings([veg([page]), veg([page, "https://www.galbani.com/"])]);
+    assert.equal(result.rennet, "vegetarian");
+    assert.deepEqual(result.sources, [page]);
+  });
+
+  test("checks that disagree leave the cheese unconfirmed", () => {
+    assert.equal(settleRennetFindings([veg([page]), animal, veg([page])]).rennet, "unknown");
+  });
+
+  test("an animal rennet answer is kept", () => {
+    assert.equal(settleRennetFindings([animal, null]).rennet, "animal");
   });
 });

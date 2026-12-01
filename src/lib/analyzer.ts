@@ -661,3 +661,60 @@ export function detectCheeseAmbiguity(
   return null;
 }
 
+
+/* ----------------------------------------------------------------------- */
+/* Cheese rennet safeguard                                                   */
+/* ----------------------------------------------------------------------- */
+
+export interface RennetFinding {
+  rennet: "vegetarian" | "animal" | "unknown";
+  explanation: string;
+  sources: string[];
+  manufacturer_confirms: boolean;
+}
+
+/** True when at least one source is a specific page, not just a site's home page. */
+export function hasSpecificSource(sources: string[] | null | undefined): boolean {
+  return (sources ?? []).some((s) => {
+    try {
+      const u = new URL(s);
+      return /^https?:$/.test(u.protocol) && u.pathname.replace(/\/+$/, "").length > 0;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** A "vegetarian rennet" finding only counts when it points at a real page. */
+export function isUsableRennetFinding(f: RennetFinding | null | undefined): f is RennetFinding {
+  if (!f || f.rennet === "unknown") return false;
+  return f.rennet === "animal" || hasSpecificSource(f.sources);
+}
+
+/**
+ * Web research is not repeatable, so one lucky "vegetarian" answer must never
+ * decide a cheese. Vegetarian needs two independent checks that agree, each
+ * citing a specific page. Any disagreement means "unknown".
+ */
+export function settleRennetFindings(findings: (RennetFinding | null | undefined)[]): RennetFinding {
+  const usable = findings.filter(isUsableRennetFinding);
+  const animal = usable.filter((f) => f.rennet === "animal");
+  const vegetarian = usable.filter((f) => f.rennet === "vegetarian");
+  const unknown: RennetFinding = {
+    rennet: "unknown",
+    explanation: "",
+    sources: [],
+    manufacturer_confirms: false,
+  };
+  if (animal.length && vegetarian.length) return unknown;
+  if (animal[0]) return animal[0];
+  if (vegetarian.length >= 2 && vegetarian[0]) {
+    return {
+      rennet: "vegetarian",
+      explanation: vegetarian[0].explanation,
+      sources: Array.from(new Set(vegetarian.flatMap((f) => f.sources).filter((s) => hasSpecificSource([s])))),
+      manufacturer_confirms: vegetarian.every((f) => f.manufacturer_confirms),
+    };
+  }
+  return unknown;
+}

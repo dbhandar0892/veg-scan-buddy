@@ -415,10 +415,12 @@ Never use blogs, Reddit, Quora, forums, or content farms as evidence. Never gues
 
 Return ONLY JSON: {"rennet":"vegetarian"|"animal"|"unknown","explanation":string,"sources":string[],"manufacturer_confirms":boolean}
 - "vegetarian" only if evidence explicitly confirms microbial rennet, FPC, non-animal/vegetable rennet, or a vegetarian-suitable claim for this product.
+- A label or page that only lists "enzymes" or "rennet" without naming the source is NOT evidence: answer "unknown".
+- If the maker says the enzymes "may" come from animal sources, or from both animal and microbial sources, answer "animal".
 - "animal" only if evidence explicitly confirms animal/calf rennet.
 - "unknown" whenever evidence is missing, vague, or conflicting.
 - explanation: <=22 words, plain English, no citations inside the text.
-- sources: up to 3 URLs actually used.
+- sources: up to 3 URLs of the exact pages where you read the statement. Never a home page. No exact page means "unknown".
 - manufacturer_confirms: true only if tier 1 explicitly states it.`;
 
   const user = `Product: ${product}
