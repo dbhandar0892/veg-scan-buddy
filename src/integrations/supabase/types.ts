@@ -17,19 +17,20 @@ export type Database = {
       favorites: {
         Row: {
           created_at: string
-          item: Json
+          item: NonNullable<Json>
           product_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          item: Json
+          item: NonNullable<Json>
           product_id: string
           user_id: string
         }
         Update: {
           created_at?: string
-          item?: Json
+          item?: NonNullable<Json>
           product_id?: string
           user_id?: string
         }
@@ -52,6 +53,7 @@ export type Database = {
           vegetarian: boolean | null
           verification: string
         }
+        ComputedFields: never
         Insert: {
           aliases?: string[]
           category: string
@@ -97,7 +99,7 @@ export type Database = {
           explanation: string
           id: string
           image_url: string | null
-          ingredient_hits: Json
+          ingredient_hits: NonNullable<Json>
           ingredients_text: string | null
           last_analyzed_at: string
           name: string
@@ -105,6 +107,7 @@ export type Database = {
           status: string
           verification: string
         }
+        ComputedFields: never
         Insert: {
           barcode?: string | null
           brand?: string | null
@@ -115,7 +118,7 @@ export type Database = {
           explanation: string
           id?: string
           image_url?: string | null
-          ingredient_hits?: Json
+          ingredient_hits?: NonNullable<Json>
           ingredients_text?: string | null
           last_analyzed_at?: string
           name: string
@@ -133,7 +136,7 @@ export type Database = {
           explanation?: string
           id?: string
           image_url?: string | null
-          ingredient_hits?: Json
+          ingredient_hits?: NonNullable<Json>
           ingredients_text?: string | null
           last_analyzed_at?: string
           name?: string
@@ -153,6 +156,7 @@ export type Database = {
           trial_started_at: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
