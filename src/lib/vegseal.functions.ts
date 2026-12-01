@@ -504,7 +504,7 @@ async function analyzeAndLearn(
         result = {
           ...result,
           status: "not_vegetarian",
-          explanation: `Contains ${cheese.term} made with animal rennet. Not vegetarian.${
+          explanation: `Made with animal rennet. Not vegetarian.${
             cited.length ? ` Confirmed by ${cited.join(", ")}.` : ""
           }`,
           confidence: Math.max(result.confidence, 0.85),

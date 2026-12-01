@@ -47,6 +47,9 @@ function removeRepeatedSourceNames(text: string): string {
     "This product contains cheese, but the manufacturer does not specify whether the cheese is made using vegetarian or animal rennet.",
     "The manufacturer hasn't confirmed whether this cheese is made with vegetarian or animal rennet.",
   ).replace(
+    /^Contains [^.]{1,80}? made with animal rennet\./i,
+    "Made with animal rennet.",
+  ).replace(
     /((?:confirmed by|sources?:)\s+)((?:[a-z0-9-]+\.)+[a-z]{2,}(?:\s*,\s*(?:[a-z0-9-]+\.)+[a-z]{2,})+)/gi,
     (_match, prefix: string, names: string) =>
       `${prefix}${Array.from(new Set(names.split(",").map((name) => name.trim().toLowerCase()))).join(", ")}`,
