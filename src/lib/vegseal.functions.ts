@@ -16,6 +16,7 @@ import {
   type Status,
   isUsableRennetFinding,
   settleRennetFindings,
+  RENNET_UNCONFIRMED_EXPLANATION,
 } from "./analyzer";
 
 function serverSupabase() {
@@ -526,7 +527,7 @@ async function analyzeAndLearn(
         result = {
           ...result,
           status: "unknown",
-          explanation: `This product contains cheese, but the manufacturer does not specify whether the cheese is made using vegetarian or animal rennet.`,
+          explanation: RENNET_UNCONFIRMED_EXPLANATION,
           confidence: Math.min(result.confidence, 0.5),
           verification: "unverified",
         };

@@ -2,6 +2,7 @@ import { describe, test } from "node:test";
 import { strict as assert } from "node:assert";
 import {
   analyzeText, deriveStatusFromHits, hasNonVegetarianEvidence, hasSpecificSource, settleRennetFindings,
+  tidyCheeseWording, RENNET_UNCONFIRMED_EXPLANATION,
   type IngredientHit,
 } from "./analyzer";
 
@@ -64,5 +65,26 @@ describe("cheese rennet safeguard", () => {
 
   test("an animal rennet answer is kept", () => {
     assert.equal(settleRennetFindings([animal, null]).rennet, "animal");
+  });
+});
+
+describe("cheese wording", () => {
+  test("animal rennet results lead with the rennet, not the cheese name", () => {
+    assert.equal(
+      tidyCheeseWording("Contains cheddar cheese made with animal rennet. Not vegetarian. Confirmed by kraftheinz.com."),
+      "Made with animal rennet. Not vegetarian. Confirmed by kraftheinz.com.",
+    );
+  });
+  test("unconfirmed rennet never says the product contains cheese", () => {
+    for (const old of [
+      "This product contains cheese, but the manufacturer does not specify whether the cheese is made using vegetarian or animal rennet.",
+      "This product contains cheese, but it is not yet confirmed whether the cheese is made using vegetarian or animal rennet.",
+    ]) {
+      assert.doesNotMatch(tidyCheeseWording(old), /contains/i);
+    }
+    assert.doesNotMatch(RENNET_UNCONFIRMED_EXPLANATION, /contains/i);
+  });
+  test("other results are left alone", () => {
+    assert.equal(tidyCheeseWording("Contains chicken. Not vegan or vegetarian."), "Contains chicken. Not vegan or vegetarian.");
   });
 });

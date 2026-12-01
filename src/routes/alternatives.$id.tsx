@@ -6,6 +6,7 @@ import { Check, Heart, Info, Leaf, List, Loader2, Sparkles, X } from "lucide-rea
 import { AppShell, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/Status";
+import { tidyCheeseWording } from "@/lib/analyzer";
 import {
   discoverAlternativeCandidates,
   getProduct,
@@ -394,8 +395,8 @@ function AltCard({
           {originalName ? (
             <div className="mt-3 rounded-xl bg-muted p-3 text-sm">
               <p className="text-xs font-semibold text-foreground">What's different?</p>
-              <p className="mt-1 flex items-start gap-1.5 text-muted-foreground"><X className="mt-0.5 size-3.5 shrink-0 text-danger" /> {originalName}: {originalExplanation}</p>
-              <p className="mt-1 flex items-start gap-1.5 text-muted-foreground"><Leaf className="mt-0.5 size-3.5 shrink-0 text-vegan" /> {p.name}: {p.explanation}</p>
+              <p className="mt-1 flex items-start gap-1.5 text-muted-foreground"><X className="mt-0.5 size-3.5 shrink-0 text-danger" /> {originalName}: {tidyCheeseWording(originalExplanation ?? "")}</p>
+              <p className="mt-1 flex items-start gap-1.5 text-muted-foreground"><Leaf className="mt-0.5 size-3.5 shrink-0 text-vegan" /> {p.name}: {tidyCheeseWording(p.explanation)}</p>
             </div>
           ) : null}
         </>

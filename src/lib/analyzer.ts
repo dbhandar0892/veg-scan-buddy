@@ -718,3 +718,21 @@ export function settleRennetFindings(findings: (RennetFinding | null | undefined
   }
   return unknown;
 }
+
+// Cheese results lead with the rennet fact, never "Contains <cheese>…".
+// Also applied at display time so results saved with older wording read the same.
+export const RENNET_UNCONFIRMED_EXPLANATION =
+  "The manufacturer hasn't confirmed whether this cheese is made with vegetarian or animal rennet.";
+
+export function tidyCheeseWording(text: string): string {
+  return text
+    .replace(
+      /^This product contains cheese, but the manufacturer does not specify whether the cheese is made using vegetarian or animal rennet\./i,
+      RENNET_UNCONFIRMED_EXPLANATION,
+    )
+    .replace(
+      /^This product contains cheese, but it is not yet confirmed whether the cheese is made using vegetarian or animal rennet\./i,
+      "It isn't confirmed yet whether this cheese is made with vegetarian or animal rennet.",
+    )
+    .replace(/^Contains [^.]{1,80}? made with animal rennet\./i, "Made with animal rennet.");
+}
