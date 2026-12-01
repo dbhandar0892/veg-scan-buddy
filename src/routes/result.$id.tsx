@@ -44,6 +44,9 @@ function uniqueEvidenceUrls(urls: string[]): string[] {
 
 function removeRepeatedSourceNames(text: string): string {
   return text.replace(
+    "This product contains cheese, but the manufacturer does not specify whether the cheese is made using vegetarian or animal rennet.",
+    "The manufacturer hasn't confirmed whether this cheese is made with vegetarian or animal rennet.",
+  ).replace(
     /((?:confirmed by|sources?:)\s+)((?:[a-z0-9-]+\.)+[a-z]{2,}(?:\s*,\s*(?:[a-z0-9-]+\.)+[a-z]{2,})+)/gi,
     (_match, prefix: string, names: string) =>
       `${prefix}${Array.from(new Set(names.split(",").map((name) => name.trim().toLowerCase()))).join(", ")}`,
@@ -85,6 +88,7 @@ function ResultPage() {
   useEffect(() => setFav(isFavorite(product.id)), [product.id]);
   useEffect(() => hapticForStatus(product.status), [product.id, product.status]);
   const evidenceUrls = uniqueEvidenceUrls(product.evidence_urls ?? []);
+  const explanation = removeRepeatedSourceNames(product.explanation);
 
   const share = async () => {
     hapticTap();
@@ -98,7 +102,7 @@ function ResultPage() {
             : "couldn't be confirmed ⚠️";
     const r = await shareContent({
       title: `VegSeal — ${product.name}`,
-      text: `${product.name} ${label}\n${product.explanation}\nChecked with VegSeal`,
+      text: `${product.name} ${label}\n${explanation}\nChecked with VegSeal`,
       url: `https://www.vegseal.com/result/${product.id}`,
     });
     if (r === "copied") {
@@ -162,7 +166,7 @@ function ResultPage() {
         <div className="mt-5">
           <StatusHero
             status={product.status}
-            explanation={removeRepeatedSourceNames(product.explanation)}
+            explanation={explanation}
             containsEgg={containsEgg(product.ingredients_text)}
           />
         </div>
