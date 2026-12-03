@@ -1,5 +1,6 @@
 // Server-only: classify unknown ingredients via Lovable AI and persist them
 // to the ingredients table so the database learns over time.
+import { streamChatCompletion } from "@lovable.dev/ai-gateway";
 import type { KnownIngredient, IngredientCategory } from "./analyzer";
 
 const AI_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
@@ -18,6 +19,32 @@ async function aiFetch(key: string, body: unknown, timeoutMs = AI_TIMEOUT_MS): P
     });
   } finally {
     clearTimeout(timer);
+  }
+}
+
+// Web research goes through Google Search grounding. The older "web" plugin
+// stopped working (every call ended in MALFORMED_FUNCTION_CALL with no text),
+// which silently emptied every web lookup. Replies may wrap the JSON in a code
+// fence, so callers extract the object from the text.
+async function webResearch(tag: string, system: string, user: string): Promise<string | null> {
+  try {
+    const stream = await streamChatCompletion({
+      model: "google/gemini-3.8-flash",
+      tools: [{ type: "google_search" }],
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    });
+    let text = "";
+    for await (const event of stream) {
+      const piece = event.choices?.[0]?.delta?.content;
+      if (typeof piece === "string") text += piece;
+    }
+    return text.trim() || "{}";
+  } catch (err) {
+    console.error(`${tag} web research failed:`, err);
+    return null;
   }
 }
 
@@ -61,7 +88,7 @@ Rules:
 Return ONLY JSON matching: {"ingredients":[{"input":string,"name":string,"vegan":boolean|null,"vegetarian":boolean|null,"category":string,"confidence":number,"explanation":string,"aliases":string[]}]}`;
 
   const res = await aiFetch(key, ({
-      model: "google/gemini-2.5-flash",
+      model: "google/gemini-3.8-flash",
       response_format: { type: "json_object" },
       messages: [
       { role: "system", content: system },
@@ -207,30 +234,8 @@ ${list}
 
 Search the web now and return the JSON.`;
 
-  let res: Response;
-  try {
-    res = await aiFetch(key, ({
-      model: "google/gemini-2.5-flash",
-      response_format: { type: "json_object" },
-      // OpenRouter web-search plugin — enables live grounding with URL citations.
-      // (The Gemini-native `tools: [{ type: "google_search" }]` field is
-      // rejected on this path with MALFORMED_FUNCTION_CALL.)
-      plugins: [{ id: "web", max_results: 5 }],
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-      }))
-  } catch (err) {
-    console.error("[research] network error:", err);
-    return [];
-  }
-  if (!res.ok) {
-    console.error("[research] AI failed", res.status, await res.text().catch(() => ""));
-    return [];
-  }
-  const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  const raw = json.choices?.[0]?.message?.content?.trim() ?? "{}";
+  const raw = await webResearch("[research]", system, user);
+  if (raw === null) return [];
   let parsed: { verdicts?: ResearchVerdict[] } = {};
   try {
     parsed = JSON.parse(raw);
@@ -261,27 +266,8 @@ export async function findIngredientsOnWeb(ctx: {
 
   const user = `Product: ${query}\nFind and return its ingredient list now.`;
 
-  let res: Response;
-  try {
-    res = await aiFetch(key, ({
-      model: "google/gemini-2.5-flash",
-      response_format: { type: "json_object" },
-      plugins: [{ id: "web", max_results: 5 }],
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-      }))
-  } catch (err) {
-    console.error("[find-ingredients] network error:", err);
-    return null;
-  }
-  if (!res.ok) {
-    console.error("[find-ingredients] AI failed", res.status);
-    return null;
-  }
-  const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  const raw = json.choices?.[0]?.message?.content?.trim() ?? "{}";
+  const raw = await webResearch("[find-ingredients]", system, user);
+  if (raw === null) return null;
   let parsed: { ingredients?: string | null; sources?: string[] } = {};
   try {
     parsed = JSON.parse(raw);
@@ -341,27 +327,8 @@ Return ONLY JSON: {"status":"vegan"|"vegetarian"|"not_vegetarian"|"unknown","con
 ${ctx.ingredientsText ? `Ingredients: ${ctx.ingredientsText.slice(0, 1200)}\n` : ""}${ctx.ambiguous?.length ? `Ambiguous ingredients blocking a verdict: ${ctx.ambiguous.join(", ")}\n` : ""}
 Search the manufacturer's site first, then trusted sources, and return the JSON.`;
 
-  let res: Response;
-  try {
-    res = await aiFetch(key, ({
-      model: "google/gemini-2.5-flash",
-      response_format: { type: "json_object" },
-      plugins: [{ id: "web", max_results: 5 }],
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-      }))
-  } catch (err) {
-    console.error("[product-research] network error:", err);
-    return null;
-  }
-  if (!res.ok) {
-    console.error("[product-research] AI failed", res.status);
-    return null;
-  }
-  const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  const raw = json.choices?.[0]?.message?.content?.trim() ?? "{}";
+  const raw = await webResearch("[product-research]", system, user);
+  if (raw === null) return null;
   let parsed: Partial<ProductVerdict> = {};
   try {
     parsed = JSON.parse(raw);
@@ -428,27 +395,8 @@ Cheese-related ingredient needing verification: ${ctx.cheeseTerm}
 ${ctx.ingredientsText ? `Ingredients: ${ctx.ingredientsText.slice(0, 1200)}\n` : ""}
 Determine the rennet type and return the JSON.`;
 
-  let res: Response;
-  try {
-    res = await aiFetch(key, ({
-      model: "google/gemini-2.5-flash",
-      response_format: { type: "json_object" },
-      plugins: [{ id: "web", max_results: 5 }],
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-      }))
-  } catch (err) {
-    console.error("[rennet-research] network error:", err);
-    return null;
-  }
-  if (!res.ok) {
-    console.error("[rennet-research] AI failed", res.status);
-    return null;
-  }
-  const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  const raw = json.choices?.[0]?.message?.content?.trim() ?? "{}";
+  const raw = await webResearch("[rennet-research]", system, user);
+  if (raw === null) return null;
   let parsed: Partial<RennetVerdict> = {};
   try {
     parsed = JSON.parse(raw);
@@ -484,27 +432,8 @@ export async function findProductByBarcodeOnWeb(barcode: string): Promise<{
 
   const system = `You identify packaged food products from a UPC/EAN barcode using web search. Search the barcode number on the manufacturer's site and major retailers (Walmart, Target, Amazon, Kroger, Tesco), plus barcode databases (UPCitemdb, Barcode Lookup, Open Food Facts). Return ONLY JSON: {"name":string|null,"brand":string|null,"ingredients":string|null,"sources":string[]}. "ingredients" = the full ingredient list copied verbatim as a comma-separated string, no nutrition facts or marketing text. Return null fields you cannot verify. Never invent ingredients.`;
 
-  let res: Response;
-  try {
-    res = await aiFetch(key, ({
-      model: "google/gemini-2.5-flash",
-      response_format: { type: "json_object" },
-      plugins: [{ id: "web", max_results: 5 }],
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: `Barcode: ${barcode}\nIdentify this product and return its ingredient list.` },
-      ],
-      }))
-  } catch (err) {
-    console.error("[barcode-web] network error:", err);
-    return null;
-  }
-  if (!res.ok) {
-    console.error("[barcode-web] AI failed", res.status);
-    return null;
-  }
-  const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  const raw = json.choices?.[0]?.message?.content?.trim() ?? "{}";
+  const raw = await webResearch("[barcode-web]", system, `Barcode: ${barcode}\nIdentify this product and return its ingredient list.`);
+  if (raw === null) return null;
   let parsed: { name?: string | null; brand?: string | null; ingredients?: string | null; sources?: string[] } = {};
   try {
     parsed = JSON.parse(raw);

@@ -2,7 +2,7 @@ import { describe, test } from "node:test";
 import { strict as assert } from "node:assert";
 import {
   analyzeText, deriveStatusFromHits, hasNonVegetarianEvidence, hasSpecificSource, settleRennetFindings,
-  tidyCheeseWording, RENNET_UNCONFIRMED_EXPLANATION,
+  tidyCheeseWording, RENNET_UNCONFIRMED_EXPLANATION, isSameProduct,
   type IngredientHit,
 } from "./analyzer";
 
@@ -86,5 +86,18 @@ describe("cheese wording", () => {
   });
   test("other results are left alone", () => {
     assert.equal(tidyCheeseWording("Contains chicken. Not vegan or vegetarian."), "Contains chicken. Not vegan or vegetarian.");
+  });
+});
+
+describe("alternative suggestions must be the product that was looked up", () => {
+  const wanted = { name: "American Style Slices", brand: "Daiya" };
+  test("an unrelated product from the search is rejected", () => {
+    assert.equal(isSameProduct(wanted, { name: "Fromage Blanc Nature", brand: "Milky Food Professional" }), false);
+  });
+  test("the same brand with a different product is rejected", () => {
+    assert.equal(isSameProduct(wanted, { name: "Chocolate Cheezecake", brand: "Daiya" }), false);
+  });
+  test("the real product is accepted", () => {
+    assert.equal(isSameProduct(wanted, { name: "Dairy-Free American Style Slices", brand: "Daiya Foods" }), true);
   });
 });

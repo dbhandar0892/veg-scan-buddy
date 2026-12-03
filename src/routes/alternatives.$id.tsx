@@ -280,7 +280,7 @@ function AlternativesPage() {
                 <Loader2 className="size-5 shrink-0 animate-spin text-primary" />
                 <div>
                   <p className="font-medium text-foreground">Checking ingredients…</p>
-                  <p className="text-sm text-muted-foreground">Verified matches appear here as soon as each one passes.</p>
+                  <p className="text-sm text-muted-foreground">Verified matches appear here as soon as each one passes. This can take up to a minute.</p>
                 </div>
               </div>
             ) : (

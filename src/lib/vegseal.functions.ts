@@ -14,6 +14,7 @@ import {
   type AnalysisResult,
   type KnownIngredient,
   type Status,
+  isSameProduct,
   isUsableRennetFinding,
   settleRennetFindings,
   RENNET_UNCONFIRMED_EXPLANATION,
@@ -915,7 +916,7 @@ export async function ocrIngredientsCore(data: { imageBase64: string; mime: stri
         "Lovable-API-Key": key,
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: "google/gemini-3.8-flash",
         messages: [
           {
             role: "system",
@@ -1358,7 +1359,9 @@ async function verifyCandidate(c: { name: string; brand: string | null }): Promi
     findIngredientsOnWeb({ brand: c.brand, productName: c.name }).catch(() => null),
   );
   const [viaBarcode, found] = await Promise.all([barcodePromise, webPromise]);
-  if (viaBarcode) return viaBarcode;
+  // The product search can return an unrelated product; only trust it when it
+  // really is the suggested product, otherwise use the web result.
+  if (viaBarcode && isSameProduct(c, viaBarcode)) return viaBarcode;
   if (!found) return null;
   const analysis = await analyzeAndLearn(found.ingredients, { brand: c.brand, productName: c.name });
   return upsertProduct(serverSupabase(), {
@@ -1423,7 +1426,8 @@ export const verifyAlternativeCandidate = createServerFn({ method: "POST" })
     const key = `${data.brand ?? ""}|${data.name}`.toLowerCase();
     const hit = verifyCache.get(key);
     if (hit && Date.now() - hit.at < ALT_CACHE_MS) return hit.value;
-    const product = await withTimeout(verifyCandidate(data), 20_000);
+    // Each check reads the web several times; cutting it short loses the result.
+    const product = await withTimeout(verifyCandidate(data), 90_000);
     if (product) verifyCache.set(key, { at: Date.now(), value: product });
     return product;
   });

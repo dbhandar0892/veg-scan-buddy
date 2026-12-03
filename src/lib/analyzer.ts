@@ -736,3 +736,29 @@ export function tidyCheeseWording(text: string): string {
     )
     .replace(/^Contains [^.]{1,80}? made with animal rennet\./i, "Made with animal rennet.");
 }
+
+// Find Alternatives looks a suggested product up by name in a product search
+// that can return something unrelated. A lookup only counts when the found
+// product shares the suggestion's brand, or most of its name.
+const NAME_STOPWORDS = new Set(["the", "and", "with", "style", "of", "a", "an", "for"]);
+function nameWords(text: string | null | undefined): string[] {
+  return (text ?? "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter((w) => w.length > 1 && !NAME_STOPWORDS.has(w));
+}
+
+export function isSameProduct(
+  wanted: { name: string; brand: string | null },
+  found: { name: string; brand: string | null },
+): boolean {
+  const foundWords = new Set([...nameWords(found.name), ...nameWords(found.brand)]);
+  const brandWords = nameWords(wanted.brand);
+  if (brandWords.length && !brandWords.every((w) => foundWords.has(w))) return false;
+  const wantedWords = nameWords(wanted.name);
+  if (!wantedWords.length) return brandWords.length > 0;
+  const shared = wantedWords.filter((w) => foundWords.has(w)).length;
+  return shared / wantedWords.length >= 0.5;
+}

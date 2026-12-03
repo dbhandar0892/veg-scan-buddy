@@ -10,3 +10,5 @@
 <!-- LOVABLE:END -->
 
 - Keep ingredient classification safeguards in the shared analyzer, with regression tests beside it, so learned data cannot override dietary rules.
+- Web research calls use `streamChatCompletion` from `@lovable.dev/ai-gateway` with `tools: [{ type: "google_search" }]` (see `webResearch` in `src/lib/learn.server.ts`); the old `plugins: web` path returns empty answers.
+- A product found by name search must pass `isSameProduct` before it stands in for a suggested alternative, because the search can return unrelated products.
