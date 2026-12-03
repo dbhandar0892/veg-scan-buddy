@@ -26,11 +26,19 @@ async function aiFetch(key: string, body: unknown, timeoutMs = AI_TIMEOUT_MS): P
 // stopped working (every call ended in MALFORMED_FUNCTION_CALL with no text),
 // which silently emptied every web lookup. Replies may wrap the JSON in a code
 // fence, so callers extract the object from the text.
-async function webResearch(tag: string, system: string, user: string): Promise<string | null> {
+// `lookupOnly` is for calls that just copy a label from a page (no judgement
+// about diet): skipping the model's thinking step makes those answer sooner.
+async function webResearchOnce(
+  tag: string,
+  system: string,
+  user: string,
+  lookupOnly: boolean,
+): Promise<string | null> {
   try {
     const stream = await streamChatCompletion({
       model: "google/gemini-3.8-flash",
       tools: [{ type: "google_search" }],
+      ...(lookupOnly ? { reasoning_effort: "none" as const } : {}),
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
@@ -46,6 +54,34 @@ async function webResearch(tag: string, system: string, user: string): Promise<s
     console.error(`${tag} web research failed:`, err);
     return null;
   }
+}
+
+// Most web lookups answer in 4–10 seconds, but now and then one takes close to
+// a minute and holds up the whole result. When a lookup is still silent after
+// WEB_BACKUP_AFTER_MS, a second identical one starts and the first answer to
+// arrive is used. Nothing is cancelled; the slow one simply stops mattering.
+const WEB_BACKUP_AFTER_MS = 12_000;
+
+async function webResearch(
+  tag: string,
+  system: string,
+  user: string,
+  lookupOnly = false,
+): Promise<string | null> {
+  const first = webResearchOnce(tag, system, user, lookupOnly);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const backup = new Promise<string | null>((resolve) => {
+    timer = setTimeout(() => {
+      webResearchOnce(tag, system, user, lookupOnly).then(resolve);
+    }, WEB_BACKUP_AFTER_MS);
+  });
+  return Promise.race([
+    first.then((value) => {
+      clearTimeout(timer);
+      return value;
+    }),
+    backup.then((value) => value ?? first),
+  ]);
 }
 
 function slugify(s: string): string {
@@ -226,7 +262,9 @@ Return ONLY JSON matching:
 - explanation: <=20 words, plain English describing what the product CONTAINS, e.g. "Contains dairy, but no meat or animal rennet." NEVER mention sources, research, websites, companies, or "independent sources" in the explanation — that information belongs in the sources array only. If unverified, say so plainly ("Source not confirmed; verdict is based on the other ingredients.").
 - sources: up to 3 URLs actually used, only from tiers 1-3.
 - manufacturer_confirms: true only if tier 1 explicitly confirms the status for this product.
-- confidence: 0.0-1.0. Use <=0.4 when unverified.`;
+- confidence: 0.0-1.0. Use <=0.4 when unverified.
+
+Work fast: run at most 3 web searches in total, covering the whole product rather than one search per ingredient, then answer.`;
 
   const user = `Product: ${productLine}
 Ingredients to investigate:
@@ -266,7 +304,7 @@ export async function findIngredientsOnWeb(ctx: {
 
   const user = `Product: ${query}\nFind and return its ingredient list now.`;
 
-  const raw = await webResearch("[find-ingredients]", system, user);
+  const raw = await webResearch("[find-ingredients]", system, user, true);
   if (raw === null) return null;
   let parsed: { ingredients?: string | null; sources?: string[] } = {};
   try {
@@ -432,7 +470,7 @@ export async function findProductByBarcodeOnWeb(barcode: string): Promise<{
 
   const system = `You identify packaged food products from a UPC/EAN barcode using web search. Search the barcode number on the manufacturer's site and major retailers (Walmart, Target, Amazon, Kroger, Tesco), plus barcode databases (UPCitemdb, Barcode Lookup, Open Food Facts). Return ONLY JSON: {"name":string|null,"brand":string|null,"ingredients":string|null,"sources":string[]}. "ingredients" = the full ingredient list copied verbatim as a comma-separated string, no nutrition facts or marketing text. Return null fields you cannot verify. Never invent ingredients.`;
 
-  const raw = await webResearch("[barcode-web]", system, `Barcode: ${barcode}\nIdentify this product and return its ingredient list.`);
+  const raw = await webResearch("[barcode-web]", system, `Barcode: ${barcode}\nIdentify this product and return its ingredient list.`, true);
   if (raw === null) return null;
   let parsed: { name?: string | null; brand?: string | null; ingredients?: string | null; sources?: string[] } = {};
   try {

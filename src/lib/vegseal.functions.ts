@@ -193,14 +193,19 @@ async function analyzeAndLearn(
   // maker says the enzymes may be animal. Two checks run side by side and a
   // vegetarian answer needs two that agree (see settleRennetFindings).
   const rennetPromise = cheeseUpfront
-    ? Promise.all([runRennet(), runRennet()]).then(async (pair) => {
-        const usable = pair.filter(isUsableRennetFinding);
-        const needsTiebreak =
-          usable.length === 0 ||
-          (usable.length === 1 && usable[0]?.rennet === "vegetarian");
-        const extra = needsTiebreak ? [await runRennet()] : [];
-        return settleRennetFindings([...pair, ...extra]);
-      })
+    ? (() => {
+        // Speed: the tiebreak check starts alongside the pair instead of after
+        // it. It is still only counted when the pair alone can't settle it.
+        const tiebreak = runRennet();
+        return Promise.all([runRennet(), runRennet()]).then(async (pair) => {
+          const usable = pair.filter(isUsableRennetFinding);
+          const needsTiebreak =
+            usable.length === 0 ||
+            (usable.length === 1 && usable[0]?.rennet === "vegetarian");
+          const extra = needsTiebreak ? [await tiebreak] : [];
+          return settleRennetFindings([...pair, ...extra]);
+        });
+      })()
     : null;
 
   // Speed: if the label is already unclear, start the product-level check
@@ -231,6 +236,27 @@ async function analyzeAndLearn(
       : null;
 
 
+
+  // Speed: the sugar check (step 3b) only needs the label and product name.
+  // Start it now when the label has sugar and nothing on it already rules out
+  // "vegan"; the result is only used under the same conditions as before.
+  const SUGAR_RE = /\b(sugar|cane sugar|sugars)\b/i;
+  const runSugarCheck = () =>
+    import("./learn.server")
+      .then(({ researchProductVerdict }) =>
+        researchProductVerdict({
+          brand: ctx.brand ?? null,
+          productName: ctx.productName ?? null,
+          ingredientsText: text,
+          ambiguous: ["sugar (possible bone char filtering)"],
+        }),
+      )
+      .catch(() => null);
+  const sugarPromise =
+    result.hits.some((h) => SUGAR_RE.test(`${h.name} ${h.token}`)) &&
+    !result.hits.some((h) => h.vegan === false)
+      ? runSugarCheck()
+      : null;
 
   // Step 1: classify brand-new tokens (adds to global DB).
   const unknownTokens = result.hits
@@ -461,14 +487,7 @@ async function analyzeAndLearn(
     result.verification !== "manufacturer" &&
     !(result.evidence && result.evidence.length > 0)
   ) {
-    const sv = await import("./learn.server").then(({ researchProductVerdict }) =>
-      researchProductVerdict({
-        brand: ctx.brand ?? null,
-        productName: ctx.productName ?? null,
-        ingredientsText: text,
-        ambiguous: ["sugar (possible bone char filtering)"],
-      }),
-    );
+    const sv = await (sugarPromise ?? runSugarCheck());
     if (sv && sv.status !== "unknown" && sv.sources.length > 0) {
       const companySays = sv.manufacturer_confirms && isBrandSource(sv.sources, ctx.brand);
       const boneChar = companySays && /bone\s?char/i.test(sv.explanation);
@@ -1340,11 +1359,33 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
   return Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]).catch(() => null);
 }
 
+async function findSavedCandidate(c: { name: string; brand: string | null }): Promise<AnalyzedProduct | null> {
+  const client = serverSupabase() as unknown as ReturnType<typeof createClient>;
+  const exact = (v: string) => v.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+  let q = client.from("products").select("*").ilike("name", exact(c.name.trim()));
+  if (c.brand?.trim()) q = q.ilike("brand", exact(c.brand.trim()));
+  const { data } = await q.order("last_analyzed_at", { ascending: false }).limit(1);
+  const row = (data?.[0] ?? null) as unknown as AnalyzedProduct | null;
+  return row && isSameProduct(c, row) ? row : null;
+}
+
 async function verifyCandidate(c: { name: string; brand: string | null }): Promise<AnalyzedProduct | null> {
+  // Speed: a suggestion that was checked before is reused straight from the
+  // saved results instead of being researched again.
+  const saved = await findSavedCandidate(c).catch(() => null);
+  if (saved) return refreshIfUncertain(saved);
+  // Speed: start reading the web for the ingredient list right away, while the
+  // product search runs, instead of after it.
+  const webPromise = import("./learn.server").then(({ findIngredientsOnWeb }) =>
+    findIngredientsOnWeb({ brand: c.brand, productName: c.name }).catch(() => null),
+  );
   const query = [c.brand, c.name].filter(Boolean).join(" ").slice(0, 120);
   const search = await searchProductsCore({ query }).catch(() => null);
   const lname = c.name.toLowerCase();
-  const local = search?.local.find((p) => p.name.toLowerCase().includes(lname) || lname.includes(p.name.toLowerCase()));
+  const local = search?.local.find(
+    (p) =>
+      (p.name.toLowerCase().includes(lname) || lname.includes(p.name.toLowerCase())) && isSameProduct(c, p),
+  );
   if (local) {
     const row = await getProductCore({ id: local.id });
     if (row) return refreshIfUncertain(row);
@@ -1355,9 +1396,6 @@ async function verifyCandidate(c: { name: string; brand: string | null }): Promi
   const barcodePromise = remote
     ? lookupBarcodeCore({ barcode: remote.barcode }).catch(() => null)
     : Promise.resolve(null);
-  const webPromise = import("./learn.server").then(({ findIngredientsOnWeb }) =>
-    findIngredientsOnWeb({ brand: c.brand, productName: c.name }).catch(() => null),
-  );
   const [viaBarcode, found] = await Promise.all([barcodePromise, webPromise]);
   // The product search can return an unrelated product; only trust it when it
   // really is the suggested product, otherwise use the web result.
